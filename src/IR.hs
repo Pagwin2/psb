@@ -14,12 +14,10 @@ data Element
     HTML HTML
   | Paragraph Paragraph Attrs
   | HorizontalRule
-  | -- TODO
-    Table Table Attrs
+  | Table Table Attrs
   | -- Djot :::
     Container [Element] Attrs
-  | -- TODO
-    Footnote Footnote Attrs
+  | Footnote Footnote Attrs
   | DescriptionList DescriptionList Attrs
   | RawBlock RawBlock Attrs
   | TaskList TaskList Attrs
@@ -39,15 +37,15 @@ data Code = C
   }
   deriving (Show)
 
-data BlockQuote = Q [Element] deriving (Show)
+newtype BlockQuote = Q [Element] deriving (Show)
 
-data ListItem = LI
-  { content :: [Element], -- Flatten continuations into here
-    child :: Maybe List
+newtype ListItem = LI
+  -- children are just more elements
+  { content :: [Element] -- Flatten continuations into here
   }
   deriving (Show)
 
-data ListType = Ordered {start_number :: Text, style :: Text} | Unordered {style :: Text} deriving (Show)
+data ListType = Ordered {start_number :: Maybe Int, style :: Maybe Text} | Unordered {style :: Maybe Text} deriving (Show)
 
 data List = L
   { list_type :: ListType,
@@ -64,7 +62,7 @@ newtype HTML
 newtype Paragraph = P [InlineText] deriving (Show)
 
 data InlineText
-  = Text Text Attrs -- Combined Normal and Escaped
+  = Text Text -- Combined Normal and Escaped
   | Bold [InlineText] Attrs
   | Italic [InlineText] Attrs
   | Crossed [InlineText] Attrs

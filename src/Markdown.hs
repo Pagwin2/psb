@@ -65,16 +65,24 @@ inlineText' disallow = choice [try $ strikethrough disallow, try $ bold disallow
   where
     between' disallow start end middle_piece = between start end $ many ((notFollowedBy ((try $ void end) <|> disallow)) *> middle_piece)
 
-    strikethrough disallow = Crossed <$> (between' disallow (string "~~") (void $ string "~~") (inlineText' (disallow <|> (void $ string "~~"))))
+    strikethrough disallow = do
+      content <- between' disallow (string "~~") (void $ string "~~") (inlineText' (disallow <|> (void $ string "~~")))
+      pure $ Crossed content emptyAttrs
 
-    bold disallow = Bold <$> (between' disallow (string "**") (disallow <|> (void $ string "**")) (inlineText' (disallow <|> (void $ string "**"))))
+    bold disallow = do
+      content <- between' disallow (string "**") (disallow <|> (void $ string "**")) (inlineText' (disallow <|> (void $ string "**")))
+      pure $ Bold content emptyAttrs
 
     italic :: (HasCallStack) => Parser s m () -> Parser s m InlineText
-    italic disallow = Italic <$> (between' disallow (char '*') ((void $ char '*') <|> disallow) (inlineText' (disallow <|> (void $ char '*'))))
+    italic disallow = do
+      content <- between' disallow (char '*') ((void $ char '*') <|> disallow) (inlineText' (disallow <|> (void $ char '*')))
+      pure $ Italic content emptyAttrs
 
     underlined disallow = Underlined <$> (between' disallow (string "__") ((void $ string "__") <|> disallow) (inlineText' (disallow <|> (void $ string "__"))))
 
-    code = InlineCode . T.pack <$> (between' disallow (char '`') (char '`') ((notFollowedBy lineEnding) *> anySingle))
+    code = do
+      contents <- T.pack <$> between' disallow (char '`') (char '`') (notFollowedBy lineEnding *> anySingle)
+      pure $ InlineCode contents emptyAttrs
     link :: (HasCallStack) => Parser s m () -> Parser s m InlineText
     link disallow = do
       linkText <- between' disallow (char '[') ((void $ char ']') <|> disallow) (inlineText' (disallow <|> (void $ char ']')))
@@ -88,7 +96,7 @@ inlineText' disallow = choice [try $ strikethrough disallow, try $ bold disallow
           Nothing -> pure Nothing
         char ')'
         pure (url, title)
-      pure Link {linkText, url, title}
+      pure Link {linkText, url, title, misc_attrs = emptyAttrs}
 
     image disallow = do
       logDebug "image:before excl"
@@ -102,7 +110,7 @@ inlineText' disallow = choice [try $ strikethrough disallow, try $ bold disallow
         Link {linkText = [Text altText], url, title} -> pure (altText, url, title)
         Link {linkText = [], url, title} -> pure ("", url, title)
         _ -> fail "Image alt text must be normal text, cannot be stylized in any way"
-      pure Image {altText, url, title}
+      pure Image {altText, url, title, misc_attrs = emptyAttrs}
 
     inline_html =
       HTMLInline <$> do
@@ -125,7 +133,7 @@ headingBlock = do
   heading_level <- length <$> (some $ char '#')
   optional spaceChar
   text <- many ((notFollowedBy blockEnding) *> inlineText)
-  pure $ Heading $ H {level = heading_level, text}
+  pure $ Heading (H {level = heading_level, text}) emptyAttrs
 
 fencedCodeBlock :: (Logger m, Characters s) => Parser s m Element
 fencedCodeBlock = between (string "```") (string "```") $ do
@@ -136,7 +144,9 @@ fencedCodeBlock = between (string "```") (string "```") $ do
   pure $ Code $ C {language, code}
 
 blockquoteBlock :: (Logger m, Characters s) => Parser s m Element
-blockquoteBlock = BlockQuote . Q . concat <$> (some blockquoteLine)
+blockquoteBlock = do
+  content <- Q . concat <$> some blockquoteLine
+  pure $ BlockQuote content
   where
     blockquoteLine = do
       char '>'
@@ -145,7 +155,7 @@ blockquoteBlock = BlockQuote . Q . concat <$> (some blockquoteLine)
       -- this dance with optional and notFollowedBy is done so we
       -- aren't accidentally consuming part of a block ending
       (optional ((notFollowedBy blockEnding) *> lineEnding))
-      pure ret
+      pure [(Paragraph $ P ret) emptyAttrs]
 
 -- type of list the parser returns
 -- parser which grabs the prefix for each item of the list
@@ -154,7 +164,7 @@ blockquoteBlock = BlockQuote . Q . concat <$> (some blockquoteLine)
 listBlock :: (Logger m, Characters s) => ListType -> Parser s m prefix -> (Int -> Parser s m List) -> Int -> Parser s m Element
 listBlock list_type prefix child_parser_factory nest_level = do
   items <- some $ listItem
-  pure $ List $ L {list_type, items}
+  pure $ List (L {list_type, items}) emptyAttrs
   where
     listItem = do
       count nest_level ((try $ void $ char '\t') <|> (void $ (count 4 $ char ' ')))
@@ -164,23 +174,23 @@ listBlock list_type prefix child_parser_factory nest_level = do
       optional ((notFollowedBy blockEnding) *> lineEnding)
 
       child <- optional $ child_parser_factory $ nest_level + 1
-
-      pure $ LI {content, child}
+      error "TODO, child list handling works different now, child needs to be combined into content"
+      pure $ LI {content = [Paragraph (P content) emptyAttrs]}
 
 unorderedListBlock :: (Logger m, Characters s) => Int -> Parser s m Element
-unorderedListBlock = listBlock Unordered unordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))
+unorderedListBlock = listBlock Unordered {style = Nothing} unordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))
   where
     unordered_prefix = (choice $ map char "*-+") *> (notFollowedBy newline *> spaceChar)
     -- not exhaustive but we know listBlock is returning a List
-    unwrap (List l) = l
+    unwrap (List l _) = l
 
 orderedListBlock :: (Logger m, Characters s) => Int -> Parser s m Element
-orderedListBlock = listBlock Ordered ordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))
+orderedListBlock = listBlock Ordered {style = Nothing, start_number = Nothing} ordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))
   where
     -- regex equivalent: [0-9]+[.)]\s?
     ordered_prefix = (some digitChar) *> (char '.' <|> char ')') *> (notFollowedBy newline *> spaceChar)
     -- not exhaustive but we know listBlock is returning a List
-    unwrap (List l) = l
+    unwrap (List l _) = l
 
 htmlBlock :: forall m s. (Logger m, Characters s) => Parser s m Element
 htmlBlock = do
@@ -216,4 +226,6 @@ htmlBlock = do
       pure $ mconcat [name, "=\"", value, "\""]
 
 paragraphBlock :: (Logger m, Characters s) => Parser s m Element
-paragraphBlock = Paragraph . P <$> (many ((notFollowedBy blockEnding) *> inlineText))
+paragraphBlock = do
+  content <- P <$> many ((notFollowedBy blockEnding) *> inlineText)
+  pure $ Paragraph content emptyAttrs
