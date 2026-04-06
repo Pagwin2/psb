@@ -90,8 +90,7 @@ data InlineText
   | -- different HTML element than Underlined
     Insert [InlineText] Attrs
   | Math Math Attrs
-  | -- TODO
-    FootnoteReference {label :: Text, attrs :: Attrs}
+  | FootnoteReference {label :: Text, attrs :: Attrs}
   | Symbol Text
   | RawInline RawInline Attrs
   | Span [InlineText] Attrs

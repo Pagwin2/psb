@@ -174,8 +174,10 @@ listBlock list_type prefix child_parser_factory nest_level = do
       optional ((notFollowedBy blockEnding) *> lineEnding)
 
       child <- optional $ child_parser_factory $ nest_level + 1
-      error "TODO, child list handling works different now, child needs to be combined into content"
-      pure $ LI {content = [Transparent content]}
+
+      case child of
+        Just c -> pure $ LI {content = [Transparent content, List c emptyAttrs]}
+        Nothing -> pure $ LI {content = [Transparent content]}
 
 unorderedListBlock :: (Logger m, Characters s) => Int -> Parser s m Element
 unorderedListBlock = listBlock Unordered {style = Nothing} unordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))
