@@ -155,7 +155,7 @@ blockquoteBlock = do
       -- this dance with optional and notFollowedBy is done so we
       -- aren't accidentally consuming part of a block ending
       (optional ((notFollowedBy blockEnding) *> lineEnding))
-      pure [(Paragraph $ P ret) emptyAttrs]
+      pure [Transparent ret]
 
 -- type of list the parser returns
 -- parser which grabs the prefix for each item of the list
@@ -175,7 +175,7 @@ listBlock list_type prefix child_parser_factory nest_level = do
 
       child <- optional $ child_parser_factory $ nest_level + 1
       error "TODO, child list handling works different now, child needs to be combined into content"
-      pure $ LI {content = [Paragraph (P content) emptyAttrs]}
+      pure $ LI {content = [Transparent content]}
 
 unorderedListBlock :: (Logger m, Characters s) => Int -> Parser s m Element
 unorderedListBlock = listBlock Unordered {style = Nothing} unordered_prefix (\level -> unwrap <$> ((try $ unorderedListBlock level) <|> orderedListBlock level))

@@ -13,6 +13,8 @@ data Element
   | -- Markdown only, DJOT will produce a RawBlock with an html type
     HTML HTML
   | Paragraph Paragraph Attrs
+  | -- to avoid breaking generation when swapping InlineText to Element in Markdown parser
+    Transparent [InlineText]
   | HorizontalRule
   | Table Table Attrs
   | -- Djot :::
