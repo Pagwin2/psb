@@ -143,7 +143,7 @@ fencedCodeBlock = between (string "```") (string "```") $ do
 blockquoteBlock :: (Logger m, Characters s) => Parser s m Element
 blockquoteBlock = do
   content <- Q . concat <$> some blockquoteLine
-  pure $ BlockQuote content
+  pure $ BlockQuote content mempty
   where
     blockquoteLine = do
       char '>'

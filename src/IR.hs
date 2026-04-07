@@ -9,14 +9,14 @@ newtype Document = Doc [Element]
 data Element
   = Heading Heading Attrs
   | Code Code
-  | BlockQuote BlockQuote
+  | BlockQuote BlockQuote Attrs
   | List List Attrs
   | -- Markdown only, DJOT will produce a RawBlock with an html type
     HTML HTML
   | Paragraph Paragraph Attrs
   | -- to avoid breaking generation when swapping InlineText to Element in Markdown parser
     Transparent [InlineText]
-  | HorizontalRule
+  | HorizontalRule Attrs
   | Table Table Attrs
   | -- Djot :::
     Container [Element] Attrs
@@ -176,9 +176,9 @@ data RawBlock = RB
   }
   deriving (Show)
 
--- TODO
 data RefDef = RD
-  {
+  { label :: Text,
+    link :: Text
   }
   deriving (Show)
 
