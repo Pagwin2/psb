@@ -77,7 +77,7 @@ paragraph :: (Logger m, Characters s) => Attrs -> Parser s m Element
 paragraph = error "todo"
 
 blockAttribute :: (Logger m, Characters s) => Attrs -> Parser s m Element
-blockAttribute attrs = blockAttribute' <&> (attrs <>) >>= blockElement <|> error "eof handle"
+blockAttribute attrs = (blockAttribute' <&> (attrs <>) >>= blockElement) <|> error "eof handle"
 
 blockAttribute' :: (Logger m, Characters s) => Parser s m Attrs
 blockAttribute' = error "todo"
