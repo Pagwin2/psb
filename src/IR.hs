@@ -1,5 +1,6 @@
 module IR where
 
+import Control.Applicative ((<|>))
 import Data.Text
 
 newtype Document = Doc [Element]
@@ -23,6 +24,7 @@ data Element
   | DescriptionList DescriptionList Attrs
   | RawBlock RawBlock Attrs
   | TaskList TaskList Attrs
+  | ReferenceDefinition RefDef
   deriving (Show)
 
 -- Removed: BlankLine
@@ -70,11 +72,17 @@ data InlineText
   | Crossed [InlineText] Attrs
   | Underlined [InlineText]
   | InlineCode Text Attrs
-  | Link
+  | -- TODO: redo this to rename misc_attrs and remove title
+    Link
       { linkText :: [InlineText],
         url :: Text,
         title :: Maybe Text,
         misc_attrs :: Attrs
+      }
+  | ReferenceLink
+      { linkText :: [InlineText],
+        label :: Text,
+        attrs :: Attrs
       }
   | Image
       { altText :: Text,
@@ -104,8 +112,16 @@ data Attrs = Attrs
   }
   deriving (Show)
 
-emptyAttrs :: Attrs
-emptyAttrs = Attrs {attrId = Nothing, attrClasses = [], attrKV = []}
+instance Semigroup Attrs where
+  a <> b =
+    Attrs
+      { attrId = b.attrId <|> a.attrId,
+        attrClasses = a.attrClasses <> b.attrClasses,
+        attrKV = a.attrKV <> b.attrKV
+      }
+
+instance Monoid Attrs where
+  mempty = Attrs {attrId = Nothing, attrClasses = [], attrKV = []}
 
 data Math
   = InlineLaTeX Text
@@ -148,12 +164,20 @@ data Task = Ta
   }
   deriving (Show)
 
+-- TODO
 data RawInline = RI
   {
   }
   deriving (Show)
 
+-- TODO
 data RawBlock = RB
+  {
+  }
+  deriving (Show)
+
+-- TODO
+data RefDef = RD
   {
   }
   deriving (Show)

@@ -1,3 +1,7 @@
+- [ ] Add DJOT as an alternate syntax
+    - [ ] Change auto id/section link logic to match djot spec
+    - [ ] Add in functionality for footnotes
+        - There should be a per footnote template as well and also either the default or post template should have an attribute which handles footnotes
 - [ ] process source code blocks to syntax highlight them
     - skylighting https://hackage.haskell.org/package/skylighting
         - More boring therefore more better
@@ -7,9 +11,6 @@
 - [ ] setup font subsetting (font file minimization)
     - `pyftsubset` (`fonttools subset`) is an external tool I can and probably should use for this
 - [ ] Fix time via timestamps potentially meaning something (via preshim?) and use local offset instead of absolute time https://www.rfc-editor.org/rfc/rfc3339#section-4.2
-- [ ] Add DJOT as an alternate syntax
-    - [ ] Add in functionality for footnotes
-        - There should be a per footnote template as well and also either the default or post template should have an attribute which handles footnotes
 - [ ] dev server setup (with live reloading)
     - https://hackage-content.haskell.org/package/warp-3.4.10
     - https://hackage.haskell.org/package/file-embed
