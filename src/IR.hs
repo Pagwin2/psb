@@ -8,7 +8,7 @@ newtype Document = Doc [Element]
 
 data Element
   = Heading Heading Attrs
-  | Code Code
+  | Code Code Attrs
   | BlockQuote BlockQuote Attrs
   | List List Attrs
   | -- Markdown only, DJOT will produce a RawBlock with an html type
@@ -131,9 +131,8 @@ data Math
 data Alignment = AlignLeft | AlignRight | AlignCenter | AlignDefault
   deriving (Show)
 
-data TableCell = TC
-  { cellContent :: [InlineText],
-    cellAlign :: Alignment
+newtype TableCell = TC
+  { cellContent :: [InlineText]
   }
   deriving (Show)
 
@@ -142,7 +141,8 @@ newtype TableRow = TR [TableCell] deriving (Show)
 data Table = T
   { tableCaption :: Maybe [InlineText],
     tableHead :: Maybe TableRow,
-    tableBody :: [TableRow]
+    tableBody :: [TableRow],
+    columnAlignments :: Maybe [Alignment]
   }
   deriving (Show)
 
@@ -164,15 +164,15 @@ data Task = Ta
   }
   deriving (Show)
 
--- TODO
 data RawInline = RI
-  {
+  { format :: Text,
+    content :: Text
   }
   deriving (Show)
 
--- TODO
 data RawBlock = RB
-  {
+  { format :: Text,
+    content :: Text
   }
   deriving (Show)
 
