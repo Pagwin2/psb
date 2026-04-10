@@ -138,7 +138,7 @@ fencedCodeBlock = between (string "```") (string "```") $ do
   lineEnding
   code <- T.pack <$> (many ((notFollowedBy $ string "```") *> anySingle))
   let language = if language' == "" then Just language' else Nothing
-  pure $ Code $ C {language, code}
+  pure $ Code (C {language, code}) mempty
 
 blockquoteBlock :: (Logger m, Characters s) => Parser s m Element
 blockquoteBlock = do
