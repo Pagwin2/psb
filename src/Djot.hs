@@ -19,6 +19,7 @@ import qualified Data.List.NonEmpty as NE
 import Data.STRef (modifySTRef', newSTRef, readSTRef, writeSTRef)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Djot.Lists
 import IR
 import Logger (Logger (logCallStack, logDebug, logError))
 import Text.Megaparsec (MonadParsec (lookAhead, notFollowedBy, parseError, try), ParseErrorBundle (ParseErrorBundle, bundleErrors), SourcePos (sourceColumn), anySingle, choice, errorOffset, getInput, getOffset, manyTill, parse, satisfy, sepBy, setErrorOffset, someTill)
@@ -40,9 +41,8 @@ blockElement accumulated_attributes =
   choice
     [ lookAhead (char '#') *> header accumulated_attributes,
       lookAhead (char '>') *> blockQuote accumulated_attributes,
-      lookAhead listMarker
-        *> (lookAhead (bullet *> taskMarker) *> taskListBlock accumulated_attributes)
-        <|> listBlock accumulated_attributes,
+      try $ taskListBlock accumulated_attributes,
+      try $ listBlock accumulated_attributes,
       lookAhead codeFence
         *> (lookAhead (codeFence *> rawLang) *> rawBlock accumulated_attributes)
         <|> codeBlock accumulated_attributes,
@@ -100,21 +100,8 @@ blockQuote attrs = do
 
 listBlock :: (Logger m, Characters s) => Attrs -> Parser s m Element
 listBlock attrs = do
-  error "this is probably fundamentally wrong and needs to be redone to work"
-  startOffset <- getOffset
-  list_type <- listMarker
-  first_item <- list_item_content
-  rem_items <- manyTill (listMarker' list_type *> list_item_content) $ lookAhead blockSeparator
-  let items = first_item : rem_items
-  case parse listBlock' "" $ error "todo: figure out how to take our list of items and put them toegether for easy parsing" of
-    Right ret -> pure ret
-    Left (ParseErrorBundle errs _) -> do
-      logError "Error in blockQuote offset may be off"
-      let remap err = setErrorOffset (errorOffset err + startOffset) err
-      parseError $ remap $ NE.head errs
-  where
-    list_item_content = error "todo"
-    listBlock' = error "todo"
+  list <- Djot.Lists.djotList
+  error ""
 
 taskListBlock :: (Logger m, Characters s) => Attrs -> Parser s m Element
 taskListBlock attrs = do
