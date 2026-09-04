@@ -35,9 +35,10 @@ library
 test-suite test-markdown-parse
     hs-source-dirs: tests
     type: exitcode-stdio-1.0
-    main-is: Markdown/Parse.hs
+    main-is: Main.hs
+    other-modules: Test.Gen, Test.Gen.Document, Test.Harness, Markdown.Parse
     build-depends: base, text, megaparsec, transformers, QuickCheck, tasty, tasty-quickcheck, time, psb
-    
+
     default-extensions: ApplicativeDo DataKinds NamedFieldPuns DerivingVia LambdaCase TypeApplications DeriveGeneric OverloadedRecordDot NamedFieldPuns DuplicateRecordFields DisambiguateRecordFields FlexibleInstances
     default-language: Haskell2010
 

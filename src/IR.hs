@@ -4,7 +4,7 @@ import Control.Applicative ((<|>))
 import Data.Text
 
 newtype Document = Doc [Element]
-  deriving (Show)
+  deriving (Show, Eq)
 
 data Element
   = Heading Heading Attrs
@@ -25,7 +25,7 @@ data Element
   | RawBlock RawBlock Attrs
   | TaskList TaskList Attrs
   | ReferenceDefinition RefDef
-  deriving (Show)
+  deriving (Show, Eq)
 
 -- Removed: BlankLine
 
@@ -33,37 +33,37 @@ data Heading = H
   { level :: Int,
     text :: [InlineText]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 data Code = C
   { language :: Maybe Text,
     code :: Text
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-newtype BlockQuote = Q [Element] deriving (Show)
+newtype BlockQuote = Q [Element] deriving (Show, Eq)
 
 newtype ListItem = LI
   -- children are just more elements
   { content :: [Element] -- Flatten continuations into here
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-data ListType = Ordered {start_number :: Maybe Int, style :: Maybe Text} | Unordered {style :: Maybe Text} deriving (Show)
+data ListType = Ordered {start_number :: Maybe Int, style :: Maybe Text} | Unordered {style :: Maybe Text} deriving (Show, Eq)
 
 data List = L
   { list_type :: ListType,
     items :: [ListItem]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 newtype HTML
   = HTMLTag
   { html_content :: Text
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-newtype Paragraph = P [InlineText] deriving (Show)
+newtype Paragraph = P [InlineText] deriving (Show, Eq)
 
 data InlineText
   = Text Text -- Combined Normal and Escaped
@@ -110,14 +110,14 @@ data InlineText
   | RawInline RawInline Attrs
   | Span [InlineText] Attrs
   | LineBreak
-  deriving (Show)
+  deriving (Show, Eq)
 
 data Attrs = Attrs
   { attrId :: Maybe Text,
     attrClasses :: [Text],
     attrKV :: [(Text, Text)]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 instance Semigroup Attrs where
   a <> b =
@@ -133,17 +133,17 @@ instance Monoid Attrs where
 data Math
   = InlineLaTeX Text
   | BlockLaTeX Text
-  deriving (Show)
+  deriving (Show, Eq)
 
 data Alignment = AlignLeft | AlignRight | AlignCenter | AlignDefault
-  deriving (Show)
+  deriving (Show, Eq)
 
 newtype TableCell = TC
   { cellContent :: [InlineText]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-newtype TableRow = TR [TableCell] deriving (Show)
+newtype TableRow = TR [TableCell] deriving (Show, Eq)
 
 data Table = T
   { tableCaption :: Maybe [InlineText],
@@ -151,43 +151,43 @@ data Table = T
     tableBody :: [TableRow],
     columnAlignments :: Maybe [Alignment]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-newtype DescriptionList = DL {items :: [DefinitionItem]} deriving (Show)
+newtype DescriptionList = DL {items :: [DefinitionItem]} deriving (Show, Eq)
 
 data DefinitionItem = Def
   { defTitle :: [InlineText],
     defContent :: [Element]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
-data Footnote = F {label :: Text, content :: [Element]} deriving (Show)
+data Footnote = F {label :: Text, content :: [Element]} deriving (Show, Eq)
 
-newtype TaskList = TL {items :: [Task]} deriving (Show)
+newtype TaskList = TL {items :: [Task]} deriving (Show, Eq)
 
 data Task = Ta
   { checked :: Bool,
     content :: [Element]
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 data RawInline = RI
   { format :: Text,
     content :: Text
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 data RawBlock = RB
   { format :: Text,
     content :: Text
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 data RefDef = RD
   { label :: Text,
     link :: Text
   }
-  deriving (Show)
+  deriving (Show, Eq)
 
 -- for processing math
 -- https://hackage.haskell.org/package/typst-0.6.1/docs/Typst-Parse.html#v:parseTypst

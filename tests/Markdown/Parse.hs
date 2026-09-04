@@ -1,28 +1,21 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Main where
+module Markdown.Parse (tests) where
 
-import Control.Exception (evaluate)
-import Data.Functor.Identity (Identity)
-import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Void (Void)
 import IR
-import qualified Markdown
-import System.Timeout (timeout)
-import Test.QuickCheck (Gen, Property, chooseInt, counterexample, elements, sized, vectorOf)
-import Test.QuickCheck.Monadic (PropertyM, monadicIO, pick, run, stop)
-import Test.Tasty (TestTree, defaultMain, testGroup)
+import Test.Gen (AlphaNumText (..), AlphaText (..), AsciiText (..), EscapedText (..), HeaderLevel (..), MarkdownText (..))
+import Test.Gen.Document (DocSpec, expected, markdownSyntax, render)
+import Test.Harness (markdownDocument, shouldParse, shouldParseTo)
+import Test.QuickCheck (Property, counterexample)
+import Test.QuickCheck.Monadic (monadicIO)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.QuickCheck (testProperty)
-import Text.Megaparsec (ParseErrorBundle, ParsecT, errorBundlePretty, parse)
-
-main :: IO ()
-main = defaultMain tests
 
 tests :: TestTree
 tests =
   testGroup
-    "Parse Tests"
+    "Markdown"
     [ testProperty "all_compile" all_compiles,
       testProperty "block_html_compile_edgecase" block_html_compile_edgecase,
       testProperty "header_and_paragraph" header_and_paragraph,
@@ -38,324 +31,199 @@ tests =
       testProperty "header_then_ordered_list" header_then_ordered_list,
       testProperty "simple_nested_ordered_list" simple_nested_ordered_list,
       testProperty "nested_unordered_list" nested_unordered_list,
-      testProperty "greedy_plain_text" greedy_plain_text
-      -- testProperty "" ,
+      testProperty "greedy_plain_text" greedy_plain_text,
+      testProperty "plain_text_is_literal" plain_text_is_literal,
+      testProperty "document_round_trip" document_round_trip
     ]
 
--- Hedgehog's Range.linear grows the upper bound with the size of the test
--- case, this is the same thing in terms of QuickCheck's sizing
-linear :: Int -> Int -> Gen Int
-linear lo hi = sized $ \size ->
-  let scaled = lo + ((hi - lo) * min size 99) `div` 99
-   in chooseInt (lo, max lo scaled)
+hashes :: Int -> T.Text
+hashes level = T.replicate level "#"
 
-textOf :: Gen Char -> Int -> Int -> Gen Text
-textOf char_gen lo hi = do
-  len <- linear lo hi
-  T.pack <$> vectorOf len char_gen
+all_compiles :: AsciiText -> Property
+all_compiles (AsciiText input) = monadicIO $ shouldParse markdownDocument input
 
-ascii :: Gen Char
-ascii = elements ['\0' .. '\127']
+block_html_compile_edgecase :: AlphaNumText -> AlphaNumText -> AlphaNumText -> Property
+block_html_compile_edgecase (AlphaNumText tag_name) (AlphaNumText misc1) (AlphaNumText misc2) =
+  monadicIO $ shouldParse markdownDocument input
+  where
+    input = T.concat ["<", tag_name, ">", misc1, "</", tag_name, "> ", misc2]
 
-alpha :: Gen Char
-alpha = elements (['a' .. 'z'] <> ['A' .. 'Z'])
+header_and_paragraph :: AlphaText -> HeaderLevel -> AlphaText -> Property
+header_and_paragraph (AlphaText header_text) (HeaderLevel level) (AlphaText paragraph_text) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = hashes level <> header_text <> "\n\n" <> paragraph_text
+    tree =
+      Doc
+        [ Heading (H {level, text = [Text header_text]}) mempty,
+          Paragraph (P [Text paragraph_text]) mempty
+        ]
 
-alphaNum :: Gen Char
-alphaNum = elements (['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'])
+paragraph_and_header_and_paragraph :: AlphaText -> AlphaText -> HeaderLevel -> AlphaText -> Property
+paragraph_and_header_and_paragraph (AlphaText paragraph1_text) (AlphaText header_text) (HeaderLevel level) (AlphaText paragraph2_text) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = paragraph1_text <> "\n\n" <> hashes level <> header_text <> "\n\n" <> paragraph2_text
+    tree =
+      Doc
+        [ Paragraph (P [Text paragraph1_text]) mempty,
+          Heading (H {level, text = [Text header_text]}) mempty,
+          Paragraph (P [Text paragraph2_text]) mempty
+        ]
 
--- timeout of 1 second, all of these tests should be completely clear of that, if they run longer they should fail
-generic_parse :: Text -> PropertyM IO (Maybe (Either (ParseErrorBundle Text Void) Document))
-generic_parse inp = run $ timeout 1000000 $ evaluate $ parse (Markdown.document :: ParsecT Void Text Identity IR.Document) "test_input" inp
+bold_and_header_and_paragraph :: AlphaText -> AlphaText -> HeaderLevel -> AlphaText -> Property
+bold_and_header_and_paragraph (AlphaText bold_text) (AlphaText header_text) (HeaderLevel level) (AlphaText paragraph_text) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "**" <> bold_text <> "**\n\n" <> hashes level <> header_text <> "\n\n" <> paragraph_text
+    tree =
+      Doc
+        [ Paragraph (P [Bold [Text bold_text] mempty]) mempty,
+          Heading (H {level, text = [Text header_text]}) mempty,
+          Paragraph (P [Text paragraph_text]) mempty
+        ]
 
--- the equivalent of Hedgehog's `success`
-succeed :: PropertyM IO ()
-succeed = pure ()
+code_block :: AlphaText -> AlphaText -> Property
+code_block (AlphaText language) (AlphaText code) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "```" <> language <> "\n" <> code <> "\n```"
+    -- the newline after the info string ends it, the one before the closing
+    -- fence is part of the code
+    tree = Doc [Code (C {language = Just language, code = code <> "\n"}) mempty]
 
--- the equivalent of Hedgehog's `fail`
-failWith :: String -> PropertyM IO a
-failWith message = stop $ counterexample message False
+code_block_hanging :: AlphaText -> AlphaText -> Property
+code_block_hanging (AlphaText language) (AlphaText code) =
+  -- a fence whose closing ``` is not on a line of its own, we're only testing
+  -- that the parser terminates
+  monadicIO $ shouldParse markdownDocument ("```" <> language <> "\n" <> code <> "```")
 
-all_compiles :: Property
-all_compiles = monadicIO $ do
-  xs <- pick $ textOf ascii 0 100
-  parsed <- generic_parse xs
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right _)) -> succeed
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+two_blockquotes :: AlphaText -> AlphaText -> Property
+two_blockquotes (AlphaText text_1) (AlphaText text_2) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "> " <> text_1 <> "\n\n> " <> text_2
+    tree =
+      Doc
+        [ BlockQuote (Q [Transparent [Text text_1]]) mempty,
+          BlockQuote (Q [Transparent [Text text_2]]) mempty
+        ]
 
-block_html_compile_edgecase :: Property
-block_html_compile_edgecase = monadicIO $ do
-  let gen = pick $ textOf alphaNum 0 10
-  tagName <- gen
-  misc1 <- gen
-  misc2 <- gen
-  parsed <- generic_parse $ (T.concat ["<", tagName, ">", misc1, "</", tagName, "> ", misc2])
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right _)) -> succeed
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+item :: T.Text -> ListItem
+item content = LI {content = [Transparent [Text content]]}
 
-header_and_paragraph :: Property
-header_and_paragraph = monadicIO $ do
-  header_text <- pick $ textOf alpha 1 10
-  header_level <- pick $ linear 1 6
-  paragraph_text <- pick $ textOf alpha 1 10
+unorderedList :: [ListItem] -> Element
+unorderedList items = List (L {list_type = Unordered {style = Nothing}, items}) mempty
 
-  let input = (T.pack $ take header_level $ repeat '#') <> header_text <> "\n\n" <> paragraph_text
+orderedList :: [ListItem] -> Element
+orderedList items = List (L {list_type = Ordered {start_number = Nothing, style = Nothing}, items}) mempty
 
-  parsed <- generic_parse input
+unordered_list :: AlphaText -> AlphaText -> Property
+unordered_list (AlphaText text_1) (AlphaText text_2) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "- " <> text_1 <> "\n- " <> text_2
+    tree = Doc [unorderedList [item text_1, item text_2]]
 
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [Heading (H {level = header_level, text = [Text (header_text)]}) _, Paragraph (P ([Text paragraph_text])) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+header_after_unordered_list :: AlphaText -> AlphaText -> HeaderLevel -> Property
+header_after_unordered_list (AlphaText bullet_text) (AlphaText header_text) (HeaderLevel level) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "- " <> bullet_text <> "\n\n" <> hashes level <> header_text
+    tree =
+      Doc
+        [ unorderedList [item bullet_text],
+          Heading (H {level, text = [Text header_text]}) mempty
+        ]
 
-paragraph_and_header_and_paragraph :: Property
-paragraph_and_header_and_paragraph = monadicIO $ do
-  paragraph1_text <- pick $ textOf alpha 1 10
-  header_text <- pick $ textOf alpha 1 10
-  header_level <- pick $ linear 1 6
-  paragraph2_text <- pick $ textOf alpha 1 10
+ordered_list :: AlphaText -> AlphaText -> AlphaText -> Property
+ordered_list (AlphaText item_1) (AlphaText item_2) (AlphaText item_3) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "1. " <> item_1 <> "\n2. " <> item_2 <> "\n3. " <> item_3
+    tree = Doc [orderedList [item item_1, item item_2, item item_3]]
 
-  let input = paragraph1_text <> "\n\n" <> (T.pack $ take header_level $ repeat '#') <> header_text <> "\n\n" <> paragraph2_text
+multiple_ordered_lists :: AlphaText -> AlphaText -> AlphaText -> Property
+multiple_ordered_lists (AlphaText item_1) (AlphaText item_2) (AlphaText item_3) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "1. " <> item_1 <> "\n\n2. " <> item_2 <> "\n\n3. " <> item_3
+    tree =
+      Doc
+        [ orderedList [item item_1],
+          orderedList [item item_2],
+          orderedList [item item_3]
+        ]
 
-  parsed <- generic_parse input
+header_then_ordered_list :: AlphaText -> HeaderLevel -> AlphaText -> AlphaText -> AlphaText -> Property
+header_then_ordered_list (AlphaText header_text) (HeaderLevel level) (AlphaText item_1) (AlphaText item_2) (AlphaText item_3) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = hashes level <> header_text <> "\n\n1) " <> item_1 <> "\n2) " <> item_2 <> "\n3) " <> item_3
+    tree =
+      Doc
+        [ Heading (H {level, text = [Text header_text]}) mempty,
+          orderedList [item item_1, item item_2, item item_3]
+        ]
 
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [Paragraph (P ([Text paragarph1_text])) _, Heading (H {level = header_level, text = [Text (header_text)]}) _, Paragraph (P ([Text paragraph2_text])) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-bold_and_header_and_paragraph :: Property
-bold_and_header_and_paragraph = monadicIO $ do
-  bold_text <- pick $ textOf alpha 1 10
-  header_text <- pick $ textOf alpha 1 10
-  header_level <- pick $ linear 1 6
-  paragraph_text <- pick $ textOf alpha 1 10
-
-  let input = "**" <> bold_text <> "**\n\n" <> (T.pack $ take header_level $ repeat '#') <> header_text <> "\n\n" <> paragraph_text
-
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [Paragraph (P ([Bold [Text bold_text] _])) _, Heading (H {level = header_level, text = [Text (header_text)]}) _, Paragraph (P ([Text paragraph_text])) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-code_block :: Property
-code_block = monadicIO $ do
-  language <- pick $ textOf alpha 1 10
-  code <- pick $ textOf alpha 1 10
-  let input = "```" <> language <> "\n" <> code <> "\n```"
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [Code (C {language, code}) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-code_block_hanging :: Property
-code_block_hanging = monadicIO $ do
-  language <- pick $ textOf alpha 1 10
-  code <- pick $ textOf alpha 1 10
-  let input = "```" <> language <> "\n" <> code <> "```"
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    -- we're just testing for hanging
-    (Just (Right _)) -> succeed
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-two_blockquotes :: Property
-two_blockquotes = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  text_1 <- text_gen
-  text_2 <- text_gen
-  let input = "> " <> text_1 <> "\n\n> " <> text_2
-
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [BlockQuote (Q [Transparent [Text text_1]]) _, BlockQuote (Q [Transparent [Text text_2]]) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-unordered_list :: Property
-unordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  text_1 <- text_gen
-  text_2 <- text_gen
-  let input = "- " <> text_1 <> "\n- " <> text_2
-
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [List (L {list_type = Unordered {}, items = [LI {content = [Transparent [Text text_1]]}, LI {content = [Transparent [Text text_2]]}]}) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-header_after_unordered_list :: Property
-header_after_unordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  bullet_text <- text_gen
-  header_text <- text_gen
-  header_level <- pick $ linear 1 6
-
-  let input = "- " <> bullet_text <> "\n\n" <> (T.pack $ take header_level $ repeat '#') <> header_text
-
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [List (L {list_type = Unordered {}, items = [LI {content = [Transparent [Text bullet_text]]}]}) _, Heading (H {level = header_level, text = [Text header_text]}) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-ordered_list :: Property
-ordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  item_1 <- text_gen
-  item_2 <- text_gen
-  item_3 <- text_gen
-  let input = "1. " <> item_1 <> "\n2. " <> item_2 <> "\n3. " <> item_3
-
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_1]]}, LI {content = [Transparent [Text item_2]]}, LI {content = [Transparent [Text item_3]]}]}) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-multiple_ordered_lists :: Property
-multiple_ordered_lists = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  item_1 <- text_gen
-  item_2 <- text_gen
-  item_3 <- text_gen
-  let input = "1. " <> item_1 <> "\n\n2. " <> item_2 <> "\n\n3. " <> item_3
-
-  parsed <- generic_parse input
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    ( Just
-        ( Right
-            ( Doc
-                [ List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_1]]}]}) _,
-                  List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_2]]}]}) _,
-                  List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_3]]}]}) _
-                  ]
-              )
-          )
-      ) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-simple_nested_ordered_list :: Property
-simple_nested_ordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  item_1 <- text_gen
-  item_2 <- text_gen
-  let input = "1) " <> item_1 <> "\n    1) " <> item_2
-
-  parsed <- generic_parse input
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    ( Just
-        ( Right
-            ( Doc
-                [ List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_1], List (L {list_type = Ordered {}, items = [LI {content = [Transparent [Text item_2]]}]}) _]}]}) _
-                  ]
-              )
-          )
-      ) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+simple_nested_ordered_list :: AlphaText -> AlphaText -> Property
+simple_nested_ordered_list (AlphaText item_1) (AlphaText item_2) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "1) " <> item_1 <> "\n    1) " <> item_2
+    tree =
+      Doc
+        [ orderedList
+            [ LI {content = [Transparent [Text item_1], orderedList [item item_2]]}
+            ]
+        ]
 
 -- - a
 --      - a
 -- - b
-nested_unordered_list :: Property
-nested_unordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  item_1 <- text_gen
-  item_2 <- text_gen
-  item_3 <- text_gen
-  let input = "- " <> item_1 <> "\n    - " <> item_2 <> "\n- " <> item_3
+nested_unordered_list :: AlphaText -> AlphaText -> AlphaText -> Property
+nested_unordered_list (AlphaText item_1) (AlphaText item_2) (AlphaText item_3) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = "- " <> item_1 <> "\n    - " <> item_2 <> "\n- " <> item_3
+    tree =
+      Doc
+        [ unorderedList
+            [ LI {content = [Transparent [Text item_1], unorderedList [item item_2]]},
+              item item_3
+            ]
+        ]
 
-  parsed <- generic_parse input
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    ( Just
-        ( Right
-            ( Doc
-                [ List (L {list_type = Unordered {}, items = [LI {content = [Transparent [Text item_1], List (L {list_type = Unordered {}, items = [LI {content = [Transparent [Text item_2]]}]}) _]}, LI {content = [Transparent [Text item_3]]}]}) _
-                  ]
-              )
-          )
-      ) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+greedy_plain_text :: AlphaNumText -> AlphaNumText -> AlphaNumText -> Property
+greedy_plain_text (AlphaNumText pretext) (AlphaNumText shown) (AlphaNumText url) =
+  monadicIO $ shouldParseTo markdownDocument input tree
+  where
+    input = T.concat [pretext, "[", shown, "]", "(", url, ")"]
+    tree =
+      Doc
+        [ Paragraph
+            ( P
+                [ Text pretext,
+                  Link {linkText = [Text shown], url, title = Nothing, misc_attrs = mempty}
+                ]
+            )
+            mempty
+        ]
 
--- ##
--- 1)
--- 2)
--- 3)
-header_then_ordered_list :: Property
-header_then_ordered_list = monadicIO $ do
-  let text_gen = pick $ textOf alpha 1 10
-  header <- text_gen
-  header_level <- pick $ linear 1 6
-  item_1 <- text_gen
-  item_2 <- text_gen
-  item_3 <- text_gen
-  let input = (T.pack $ take header_level $ repeat '#') <> header <> "\n\n1) " <> item_1 <> "\n2) " <> item_2 <> "\n3) " <> item_3
+-- | Text written in a form the syntax says means that text has to come back
+-- out as exactly that text, in one piece.
+plain_text_is_literal :: MarkdownText -> Property
+plain_text_is_literal (MarkdownText source) =
+  monadicIO $ shouldParseTo markdownDocument source.rendered tree
+  where
+    tree = Doc [Paragraph (P [Text source.literal]) mempty]
 
-  parsed <- generic_parse input
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    ( Just
-        ( Right
-            ( Doc
-                [ Heading (H {level = header_level, text = header}) _,
-                  List
-                    ( L
-                        { list_type = Ordered {},
-                          items =
-                            [ LI {content = [Transparent [Text item_1]]},
-                              LI {content = [Transparent [Text item_2]]},
-                              LI {content = [Transparent [Text item_3]]}
-                              ]
-                        }
-                      )
-                    _
-                  ]
-              )
-          )
-      ) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
-
-greedy_plain_text :: Property
-greedy_plain_text = monadicIO $ do
-  let text_gen = pick $ textOf alphaNum 1 10
-  pretext <- text_gen
-  shown <- text_gen
-  link <- text_gen
-
-  parsed <- generic_parse $ T.concat [pretext, "[", shown, "]", "(", link, ")"]
-
-  case parsed of
-    Nothing -> failWith "Hit Timeout"
-    (Just (Right (Doc [Paragraph (P [Text (pretext), Link {linkText = [Text shown], url = link, title = Nothing}]) _]))) -> succeed
-    (Just (Right tree)) -> failWith $ "Incorrect syntax tree: " <> show tree
-    (Just (Left e)) -> failWith $ errorBundlePretty e
+-- | The generalisation of every test above it: a generated document, rendered
+-- as markdown, has to parse back to the document it was generated from.
+document_round_trip :: DocSpec -> Property
+document_round_trip spec =
+  counterexample (T.unpack source) $
+    monadicIO $
+      shouldParseTo markdownDocument source (expected spec)
+  where
+    source = render markdownSyntax spec
