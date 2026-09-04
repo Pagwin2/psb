@@ -90,6 +90,13 @@ data InlineText
         title :: Maybe Text,
         misc_attrs :: Attrs
       }
+  | -- the image equivalent of ReferenceLink, url comes from a RefDef with a
+    -- matching label
+    ReferenceImage
+      { altText :: Text,
+        label :: Text,
+        attrs :: Attrs
+      }
   | -- Markdown only DJOT uses RawInline
     HTMLInline {inline_html_content :: Text}
   | Superscript [InlineText] Attrs
