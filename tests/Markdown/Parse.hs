@@ -224,6 +224,6 @@ document_round_trip :: DocSpec -> Property
 document_round_trip spec =
   counterexample (T.unpack source) $
     monadicIO $
-      shouldParseTo markdownDocument source (expected spec)
+      shouldParseTo markdownDocument source (expected markdownSyntax spec)
   where
     source = render markdownSyntax spec

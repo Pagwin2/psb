@@ -35,6 +35,7 @@ module Test.Gen.Document
     mkRun,
     Syntax (..),
     markdownSyntax,
+    djotSyntax,
     render,
     expected,
   )
@@ -84,19 +85,42 @@ data InlineSpec
 type Run = [InlineSpec]
 
 mkRun :: [InlineSpec] -> Run
-mkRun (PlainS a : PlainS b : rest) = mkRun (PlainS (a <> b) : rest)
-mkRun (x : rest) = x : mkRun rest
-mkRun [] = []
+mkRun = separate . merge
+  where
+    merge (PlainS a : PlainS b : rest) = merge (PlainS (a <> b) : rest)
+    merge (x : rest) = x : merge rest
+    merge [] = []
+    -- two markup elements written back to back are ambiguous whenever they
+    -- share a delimiter character: `a``b` is a verbatim span that failed to
+    -- close, not two spans, and the reference says as much ("opening and
+    -- closing backticks must match in length"). a space between them costs the
+    -- test nothing and makes every generated run mean one thing.
+    separate (a : b : rest)
+      | not (isPlain a) && not (isPlain b) = a : PlainS " " : separate (b : rest)
+    separate (x : rest) = x : separate rest
+    separate [] = []
+    isPlain (PlainS _) = True
+    isPlain _ = False
 
 -- * generation
 
 instance Arbitrary DocSpec where
   arbitrary = sized $ \size -> do
     count <- chooseInt (1, 1 + min 3 (size `div` 8))
-    DocSpec <$> vectorOf count blockSpec
+    DocSpec . mkBlocks <$> vectorOf count blockSpec
 
   -- an empty document is legitimate, `document` is a `many`
-  shrink (DocSpec blocks) = DocSpec <$> shrinkList shrinkBlock blocks
+  shrink (DocSpec blocks) = DocSpec . mkBlocks <$> shrinkList shrinkBlock blocks
+
+-- | In djot a blank line between two items only makes the list loose, so two
+-- lists written one after the other are a single list rather than two blocks.
+-- A document therefore never places two lists next to each other; dropping the
+-- second is the normalisation that survives shrinking, inserting a separator
+-- between them would grow the value the shrinker just made smaller.
+mkBlocks :: [BlockSpec] -> [BlockSpec]
+mkBlocks (first@(ListS _ _) : ListS _ _ : rest) = mkBlocks (first : rest)
+mkBlocks (block : rest) = block : mkBlocks rest
+mkBlocks [] = []
 
 blockSpec :: Gen BlockSpec
 blockSpec =
@@ -193,15 +217,23 @@ shrinkContent = shrinkTextWith (\t -> not (T.null t) && T.last t /= ' ')
 
 -- * rendering
 
--- | The surface syntax a spec is written out in. The expectations are shared,
--- only this differs between Markdown and Djot.
+-- | The surface syntax a spec is written out in, and the two places where the
+-- two syntaxes disagree about what the result should be. The rest of the
+-- expectations are shared.
 data Syntax = Syntax
   { renderInline :: InlineSpec -> Text,
     renderHeading :: Int -> Text -> Text,
     renderQuote :: Text -> Text,
     -- | marker, depth, one based index within the list, content
     renderItem :: Marker -> Int -> Int -> Text -> Text,
-    blockSeparator :: Text
+    blockSeparator :: Text,
+    -- | how the single line of a quote appears inside the BlockQuote. Djot
+    -- parses a quote's contents as blocks, so it is a Paragraph; the Markdown
+    -- parser collects inlines and wraps them in a Transparent.
+    quoteContent :: [InlineText] -> Element,
+    -- | djot reads the start number and style off the first marker, the
+    -- Markdown parser does not record either
+    listTypeFor :: Marker -> ListType
   }
 
 markdownSyntax :: Syntax
@@ -218,11 +250,41 @@ markdownSyntax =
       renderQuote = \content -> "> " <> content,
       renderItem = \marker depth index content ->
         T.replicate depth "    " <> marked marker index <> " " <> content,
-      blockSeparator = "\n\n"
+      blockSeparator = "\n\n",
+      quoteContent = Transparent,
+      listTypeFor = \case
+        Bullet _ -> Unordered {style = Nothing}
+        Numbered _ -> Ordered {start_number = Nothing, style = Nothing}
     }
-  where
-    marked (Bullet c) _ = T.singleton c
-    marked (Numbered c) index = T.pack (show index) <> T.singleton c
+
+-- | Djot. Strong is @*@ and emphasis @_@, delete has to be written in its
+-- braced form, and the rest lines up with the markdown spelling.
+djotSyntax :: Syntax
+djotSyntax =
+  Syntax
+    { renderInline = \case
+        PlainS t -> t
+        BoldS t -> "*" <> t <> "*"
+        ItalicS t -> "_" <> t <> "_"
+        CrossedS t -> "{-" <> t <> "-}"
+        CodeS t -> "`" <> t <> "`"
+        LinkS t url -> "[" <> t <> "](" <> url <> ")",
+      renderHeading = \level content -> T.replicate level "#" <> " " <> content,
+      renderQuote = \content -> "> " <> content,
+      renderItem = \marker depth index content ->
+        T.replicate depth "    " <> marked marker index <> " " <> content,
+      blockSeparator = "\n\n",
+      quoteContent = \content -> Paragraph (P content) mempty,
+      listTypeFor = \case
+        Bullet _ -> Unordered {style = Nothing}
+        -- the generator numbers items from one, and a decimal marker carries no
+        -- style
+        Numbered _ -> Ordered {start_number = Just 1, style = Nothing}
+    }
+
+marked :: Marker -> Int -> Text
+marked (Bullet c) _ = T.singleton c
+marked (Numbered c) index = T.pack (show index) <> T.singleton c
 
 render :: Syntax -> DocSpec -> Text
 render syntax (DocSpec blocks) = T.intercalate syntax.blockSeparator $ map (renderBlock syntax) blocks
@@ -252,29 +314,29 @@ renderRun syntax = T.concat . map syntax.renderInline
 
 -- * expectations
 
-expected :: DocSpec -> Document
-expected (DocSpec blocks) = Doc $ map expectedBlock blocks
+expected :: Syntax -> DocSpec -> Document
+expected syntax (DocSpec blocks) = Doc $ map (expectedBlock syntax) blocks
 
-expectedBlock :: BlockSpec -> Element
-expectedBlock = \case
+expectedBlock :: Syntax -> BlockSpec -> Element
+expectedBlock syntax = \case
   ParagraphS run -> Paragraph (P (expectedRun run)) mempty
   HeadingS level run -> Heading (H {level, text = expectedRun run}) mempty
-  QuoteS run -> BlockQuote (Q [Transparent (expectedRun run)]) mempty
-  ListS marker items -> List (expectedList marker items) mempty
+  QuoteS run -> BlockQuote (Q [syntax.quoteContent (expectedRun run)]) mempty
+  ListS marker items -> List (expectedList syntax marker items) mempty
 
-expectedList :: Marker -> [ItemSpec] -> List
-expectedList marker items = L {list_type = expectedType marker, items = map expectedItem items}
+expectedList :: Syntax -> Marker -> [ItemSpec] -> List
+expectedList syntax marker items =
+  L {list_type = syntax.listTypeFor marker, items = map (expectedItem syntax) items}
 
-expectedType :: Marker -> ListType
-expectedType (Bullet _) = Unordered {style = Nothing}
-expectedType (Numbered _) = Ordered {start_number = Nothing, style = Nothing}
-
-expectedItem :: ItemSpec -> ListItem
-expectedItem (ItemS run nested) = LI {content = Transparent (expectedRun run) : child}
+-- | A tight item's paragraph is unwrapped by both parsers, so its content is a
+-- Transparent regardless of syntax.
+expectedItem :: Syntax -> ItemSpec -> ListItem
+expectedItem syntax (ItemS run nested) = LI {content = Transparent (expectedRun run) : child}
   where
     child = case nested of
       Nothing -> []
-      Just (marker, runs) -> [List (expectedList marker [ItemS run' Nothing | run' <- runs]) mempty]
+      Just (marker, runs) ->
+        [List (expectedList syntax marker [ItemS run' Nothing | run' <- runs]) mempty]
 
 expectedRun :: Run -> [InlineText]
 expectedRun = map expectedInline

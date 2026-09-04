@@ -6,6 +6,7 @@
 module Test.Harness
   ( DocumentParser,
     markdownDocument,
+    djotDocument,
     shouldParseTo,
     shouldParse,
     succeed,
@@ -17,6 +18,7 @@ import Control.Exception (evaluate)
 import Data.Functor.Identity (Identity)
 import Data.Text (Text)
 import Data.Void (Void)
+import qualified Djot
 import IR (Document)
 import qualified Markdown
 import System.Timeout (timeout)
@@ -29,6 +31,9 @@ type DocumentParser = ParsecT Void Text Identity Document
 
 markdownDocument :: DocumentParser
 markdownDocument = Markdown.document
+
+djotDocument :: DocumentParser
+djotDocument = Djot.document
 
 -- | What running a parser over an input told us. Timeouts are a failure mode in
 -- their own right because a parser bug is much more likely to loop than to

@@ -29,6 +29,8 @@ module Test.Gen
     AsciiText (..),
     AlphaText (..),
     AlphaNumText (..),
+    VerbatimText (..),
+    UrlText (..),
     HeaderLevel (..),
 
     -- * escaping
@@ -36,10 +38,12 @@ module Test.Gen
     backslashEscaper,
     unescapable,
     markdownEscaper,
+    djotEscaper,
     escapeWith,
     EscapedText (..),
     escapedText,
     MarkdownText (..),
+    DjotText (..),
   )
 where
 
@@ -102,6 +106,32 @@ instance Arbitrary AlphaNumText where
   arbitrary = AlphaNumText <$> textOf alphaNumChar 1 10
   shrink (AlphaNumText t) = AlphaNumText <$> shrinkTextWith (not . T.null) t
 
+-- | Content for a verbatim span. Djot says verbatim content is literal, so this
+-- ranges over printable ascii rather than words; backticks are excluded because
+-- they would close the span, and the ends are kept non blank because a space
+-- next to a delimiter is subject to a stripping rule of its own.
+newtype VerbatimText = VerbatimText Text
+  deriving (Show)
+
+instance Arbitrary VerbatimText where
+  arbitrary = VerbatimText <$> (textOf verbatimChar 1 20 `suchThat` wellFormed)
+    where
+      verbatimChar = elements $ filter (/= '`') [' ' .. '~']
+      wellFormed t = not (T.null t) && T.head t /= ' ' && T.last t /= ' '
+  shrink (VerbatimText t) =
+    VerbatimText <$> shrinkTextWith (\s -> not (T.null s) && T.last s /= ' ') t
+
+-- | Something that can sit inside @(...)@ as a link destination: no spaces, no
+-- closing paren, no newline.
+newtype UrlText = UrlText Text
+  deriving (Show)
+
+instance Arbitrary UrlText where
+  arbitrary = UrlText <$> textOf urlChar 1 20
+    where
+      urlChar = elements $ ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'] <> "./:-_~"
+  shrink (UrlText t) = UrlText <$> shrinkTextWith (not . T.null) t
+
 newtype HeaderLevel = HeaderLevel Int
   deriving (Show)
 
@@ -131,6 +161,16 @@ unescapable cs = Escaper {specialChars = cs, escapeChar = Nothing}
 -- run. Markdown.hs has no backslash escape handling, so this is `unescapable`.
 markdownEscaper :: Escaper
 markdownEscaper = unescapable "`*[~_!<"
+
+-- | Djot's inline specials. The syntax reference says a backslash escapes any
+-- ASCII punctuation, and every character here is ASCII punctuation, so all of
+-- them are representable in plain text rather than having to be avoided.
+--
+-- The quote characters are deliberately absent. They are not markup, they are
+-- input to the smart punctuation pass, and what an escaped quote should turn
+-- into is a separate question from whether escaping works at all.
+djotEscaper :: Escaper
+djotEscaper = backslashEscaper "\\`*_^~[]{}<>$:!-.=+"
 
 -- | A piece of source text paired with the literal it is supposed to parse to.
 -- For an escaping syntax these differ, for `unescapable` they are equal because
@@ -177,3 +217,13 @@ newtype MarkdownText = MarkdownText EscapedText
 instance Arbitrary MarkdownText where
   arbitrary = MarkdownText <$> escapedText markdownEscaper alphaNumChar 1 20
   shrink (MarkdownText t) = MarkdownText . escaped markdownEscaper <$> shrinkTextWith (not . T.null) t.literal
+
+-- | The same for Djot, where the escaper does have an escape mechanism, so the
+-- generated literals contain the special characters and the source form is the
+-- backslash escaped version of them.
+newtype DjotText = DjotText EscapedText
+  deriving (Show)
+
+instance Arbitrary DjotText where
+  arbitrary = DjotText <$> escapedText djotEscaper alphaNumChar 1 20
+  shrink (DjotText t) = DjotText . escaped djotEscaper <$> shrinkTextWith (not . T.null) t.literal

@@ -702,7 +702,7 @@ listItem expected = do
     Nothing -> pure ()
   void rawLine
   let afterMarker = T.drop contentIndent first
-      (itemChecked, firstLine) = checkbox afterMarker
+      (itemChecked, firstLine) = checkbox marker afterMarker
   rest <- continuationLines contentIndent True
   pure
     RawItem
@@ -712,14 +712,19 @@ listItem expected = do
         itemLoose = any isBlank rest
       }
   where
-    checkbox t = case T.uncons (T.stripStart t) of
+    -- "a bullet list item that begins with `[ ]`, `[X]`, or `[x]` followed by a
+    -- space is a task list item". Both halves of that matter: an ordered item
+    -- never carries a checkbox, and without the space `[x](url)` at the start of
+    -- an item would be read as one instead of as a link.
+    checkbox (MBullet _) t = case T.uncons (T.stripStart t) of
       Just ('[', rest) -> case T.uncons rest of
         Just (mark, rest') | mark `elem` (" xX" :: String) ->
           case T.stripPrefix "]" rest' of
-            Just body -> (Just (mark /= ' '), T.stripStart body)
-            Nothing -> (Nothing, t)
+            Just body | T.null body || isIndentChar (T.head body) -> (Just (mark /= ' '), T.stripStart body)
+            _ -> (Nothing, t)
         _ -> (Nothing, t)
       _ -> (Nothing, t)
+    checkbox _ t = (Nothing, t)
 
 -- | Lines belonging to an indented continuation of a block (list item bodies,
 -- footnote definitions).
@@ -834,7 +839,10 @@ verbatimText :: (Logger m, Characters s) => Parser s m Text
 verbatimText = do
   ticks <- some (char '`')
   let n = length ticks
-  content <- T.pack <$> manyTill anySingle (try (closing n))
+  -- "if no closing backticks are found, the verbatim span extends to the end of
+  -- the text", so running out of input closes the span rather than failing the
+  -- whole construct back into plain text
+  content <- T.pack <$> manyTill anySingle (try (closing n) <|> eof)
   pure $ trimVerbatim content
   where
     closing n = count n (char '`') *> notFollowedBy (char '`')
