@@ -8,6 +8,7 @@
 - [ ] Make it so headers render with an anchor with a name to allow linking
 - [ ] Make a function which takes IR and spits out some kind of table of contents
 - [ ] swap from using `draft` to using `date` for determing draft status, lack of date = draft
+- [ ] `GHC.IO.Encoding` and `hSetEncoding` to avoid the locale fuckery in the dockerfile
 - [ ] yeet dockerfile in favor of using Nix (pre-req for adding any more external binaries such as purescript or reasonML)
 - [ ] setup font subsetting (font file minimization)
     - `pyftsubset` (`fonttools subset`) is an external tool I can and probably should use for this
