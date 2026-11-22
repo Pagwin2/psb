@@ -1,4 +1,5 @@
 - [ ] Add DJOT as an alternate syntax
+    - [ ] Add in Baseline IR handling
     - [ ] Change auto id/section link logic to match djot spec
     - [ ] Add in functionality for footnotes
         - There should be a per footnote template as well and also either the default or post template should have an attribute which handles footnotes
@@ -20,5 +21,4 @@
     - https://hackage.haskell.org/package/fsnotify
 - [ ] Add in a scheme interpreter as a markup inline template language
     - https://claude.ai/share/624f7666-0c76-4292-b0c6-c0eee2124278
-- [ ] Evaluate using Rolldown instead of esbuild
 - [ ] see if performance can be improved, it shouldn't be necessary but if I'm looking at doing something for this and everything above this got checked off then this is a sensible next thing
