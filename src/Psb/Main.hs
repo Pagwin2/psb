@@ -11,7 +11,7 @@ import Config
 import Control.Monad (when)
 import Data.Aeson (ToJSON (toJSON))
 import qualified Data.HashMap.Strict as HM
-import Data.List (isSuffixOf, sortOn)
+import Data.List (isSuffixOf, sortOn, find)
 import qualified Data.Ord as Ord
 import Data.String (IsString (fromString))
 import qualified Data.Text as T
@@ -26,11 +26,12 @@ import Templates
 import Text.Megaparsec (errorBundlePretty)
 import Text.Mustache (ToMustache (toMustache))
 import Types
-import Utilities.Action (getPublishedPosts, isDraft', markdownToHtml, markdownToPost, now, psbProgress)
+import Utilities.Action (getPublishedPosts, isDraft', markdownToHtml, markdownToBarePost, now, psbProgress, djotToHtml, djotToBarePost)
 import Utilities.Bundling (BuildOracleVariant (CSS, Javascript), bundled)
 import qualified Utilities.CSS as CSS
-import Utilities.FilePath (indexHtmlOutputPath, indexHtmlSourcePaths, isMarkdownPost, map_filter, res_path_handle, urlConvert)
+import Utilities.FilePath (indexHtmlOutputPath, indexHtmlSourcePaths, isMarkdownPost, map_filter, res_path_handle, urlConvert, isDjotPost)
 import qualified Utilities.Javascript as JS
+import qualified Development.Shake.FilePath as Fp
 
 -- target = thing we want
 -- Rule = pattern of thing being made + actions to produce the thing
@@ -110,26 +111,20 @@ postsRule :: Rules ()
 postsRule =
   map indexHtmlOutputPath postGlobs |%> \target -> do
     let potentials = indexHtmlSourcePaths target
-    Shake.forP
-      potentials
-      ( \path -> do
+
+    Shake.forP potentials $ \path -> do
           exists <- Shake.doesFileExist path
           should <- if exists then not <$> isDraft path else pure False
-          when
-            should
-            ( case FP.takeExtension path of
-                ".md" -> markdownPost path
-                _ -> error $ "invalid file extension for post " <> target
-            )
-      )
+          when should $ handlePost path
+    
     return ()
 
-markdownPost :: FP.FilePath -> Action ()
-markdownPost src = do
+handlePost :: FP.FilePath -> Action ()
+handlePost src = do
   Shake.need [src]
   let target = indexHtmlOutputPath src
 
-  post <- readMarkdownPost src
+  post <- readFullPost src
   let rPost = fromPost post
   postHtml <- applyTemplate "post.html" rPost
   css_bundle <- Shake.askOracle CSS
@@ -156,7 +151,7 @@ home =
     postPaths <- getPublishedPosts isDraft
     posts <-
       sortOn (Ord.Down . postDate)
-        <$> traverse readPost postPaths
+        <$> traverse readFullPost postPaths
     let posts' = map fromPost posts
     html <- applyTemplate "home.html" $ HM.singleton "posts" posts'
     time <- Utilities.Action.now
@@ -190,29 +185,36 @@ rss :: Rules ()
 rss =
   outputDir </> "index.xml" %> \target -> do
     postPaths <- getPublishedPosts isDraft
-    posts <- map fromPost . sortOn (Ord.Down . postDate) <$> traverse readPost postPaths
+    posts <- map fromPost . sortOn (Ord.Down . postDate) <$> traverse readFullPost postPaths
     time <- Utilities.Action.now
     applyTemplateAndWrite "feed.xml" (Rss time posts) target
 
 -- Shake.putInfo $ "Built " <> target
 
-readPost :: FilePath -> Action Post
-readPost postPath = case FP.takeExtension postPath of
-  ".md" -> readMarkdownPost postPath
-  _ -> error $ "unknown file extension for file" <> postPath
+readBarePost :: FilePath -> Action Post
+readBarePost postPath = do
+    let entry = find (\(check, _) -> check postPath) barePostHandles
+    case entry of
+        Just (_, toPost) -> toPost postPath
+        Nothing -> error $ "No bare handler for: " <> show postPath
 
-readMarkdownPost :: FilePath -> Action Post
-readMarkdownPost postPath = do
-  (post, html) <- markdownToHtml postPath
-  -- Shake.putInfo $ "Read " <> postPath
+readFullPost :: FilePath -> Action Post
+readFullPost postPath = do
+  let entry = find (\(check, _) -> check postPath) htmlPostHandles
+  (post, html) <- case entry of
+        Just (_, parseFile) -> parseFile postPath
+        Nothing -> error $ "No html handler for: " <> show postPath
   return $
     post
       { postContent = Just html,
         postLink = Just . T.pack $ "/" <> FP.dropExtension postPath <> "/"
       }
 
-postHandles :: [(FilePath -> Bool, FilePath -> Action Post)]
-postHandles = [(isMarkdownPost, markdownToPost)]
+barePostHandles :: [(FilePath -> Bool, FilePath -> Action Post)]
+barePostHandles = [(isMarkdownPost, markdownToBarePost), (isDjotPost, djotToBarePost)]
+
+htmlPostHandles :: (FromJSON a) => [(FilePath -> Bool, FilePath -> Action (a, T.Text))]
+htmlPostHandles = [(isMarkdownPost, markdownToHtml), (isDjotPost, djotToHtml)]
 
 isDraft :: FilePath -> Action Bool
-isDraft = isDraft' postHandles
+isDraft = isDraft' barePostHandles

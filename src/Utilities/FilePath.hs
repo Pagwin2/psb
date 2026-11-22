@@ -24,6 +24,9 @@ indexHtmlMarkdownSourcePath =
 isMarkdownPost :: FilePath -> Bool
 isMarkdownPost path = FP.takeExtension path == ".md"
 
+isDjotPost :: FilePath -> Bool
+isDjotPost path = FP.takeExtension path == ".djot"
+
 urlConvert :: FilePath -> Text
 urlConvert = T.pack . FP.dropFileName . flip FP.replaceDirectory1 "https://pagwin.xyz"
 
