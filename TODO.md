@@ -9,6 +9,7 @@
 - [ ] Make a function which takes IR and spits out some kind of table of contents
 - [ ] swap from using `draft` to using `date` for determing draft status, lack of date = draft
 - [ ] `GHC.IO.Encoding` and `hSetEncoding` to avoid the locale fuckery in the dockerfile
+- [ ] Use `ByteString` where appropriate for speed https://discord.com/channels/1031648380885147709/1031841369418903562/1573863482842157129
 - [ ] yeet dockerfile in favor of using Nix (pre-req for adding any more external binaries such as purescript or reasonML)
 - [ ] setup font subsetting (font file minimization)
     - `pyftsubset` (`fonttools subset`) is an external tool I can and probably should use for this
