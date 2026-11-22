@@ -33,4 +33,4 @@ pagePaths :: [String]
 pagePaths = []
 
 postGlobs :: [String]
-postGlobs = ["posts/*.md"]
+postGlobs = ["posts/*.md", "posts/*.djot"]

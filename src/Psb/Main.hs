@@ -49,7 +49,7 @@ main = do
       Shake.withTargetDocs "Build the site" $
         "build" ~> buildSite
       Shake.withTargetDocs "Clean the built site" $
-        "clean" ~> Shake.removeFilesAfter outputDir ["//*"]
+        "clean" ~> Shake.removeFilesAfter outputDir ["//*"] 
       Shake.withoutTargets buildRules
 
 buildSite :: Action ()
@@ -149,9 +149,7 @@ home :: Rules ()
 home =
   outputDir </> "index.html" %> \target -> do
     postPaths <- getPublishedPosts isDraft
-    posts <-
-      sortOn (Ord.Down . postDate)
-        <$> traverse readFullPost postPaths
+    posts <-sortOn (Ord.Down . postDate) <$> traverse readFullPost postPaths
     let posts' = map fromPost posts
     html <- applyTemplate "home.html" $ HM.singleton "posts" posts'
     time <- Utilities.Action.now

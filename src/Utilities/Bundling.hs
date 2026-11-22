@@ -21,7 +21,7 @@ import Data.Maybe (fromJust)
 import Data.String (IsString (fromString))
 import Data.Text (Text)
 import qualified Data.Text as T
-import Development.Shake (Action, RuleResult, Rules, Stderr (Stderr), Stdout (Stdout), addOracle, addOracleCache, cmd, command_, getDirectoryFiles, need, readFile', (%>))
+import Development.Shake (Action, RuleResult, Rules, Stderr (Stderr), Stdout (Stdout), addOracle, cmd, command_, getDirectoryFiles, need, readFile', (%>))
 import Development.Shake.Classes
 import Development.Shake.FilePath ((</>))
 import GHC.Generics (Generic)
@@ -41,7 +41,7 @@ resource_dir = outputDir </> "resources"
 
 bundled :: Rules ()
 bundled = do
-  oracle <- addOracleCache $ \q -> case q of
+  oracle <- addOracle $ \q -> case q of
     CSS -> bundle_css
     Javascript -> bundle_scripts
   pure ()

@@ -59,12 +59,12 @@ elementToHTML (HTML (HTMLTag {html_content})) = html_content
 elementToHTML (Paragraph (P snippets) attrs) = spaceSep ["<p", handleAttrs attrs, ">", serializeInlineToHTML snippets, "</p>"]
 elementToHTML (Transparent snippets) = serializeInlineToHTML snippets
 elementToHTML (HorizontalRule attrs) = "<hr " <> handleAttrs attrs <> ">"
-elementToHTML (Table _ _) = error "TODO"
-elementToHTML (Container _ _) = error "TODO"
-elementToHTML (Footnote _ _) = error "TODO"
-elementToHTML (DescriptionList _ _) = error "TODO"
-elementToHTML (RawBlock _ _) = error "TODO"
-elementToHTML (TaskList _ _) = error "TODO"
+elementToHTML (Table _ _) = error "TODO: Table"
+elementToHTML (Container _ _) = error "TODO: Container"
+elementToHTML (Footnote _ _) = error "TODO: Footnote"
+elementToHTML (DescriptionList _ _) = error "TODO: DescriptionList"
+elementToHTML (RawBlock _ _) = error "TODO: RawBlock"
+elementToHTML (TaskList _ _) = error "TODO: TaskList"
 
 handleStyle :: T.Text -> T.Text
 handleStyle style = T.concat ["type=\"", style, "\""]
@@ -109,12 +109,12 @@ serializeInlineToHTML ((InlineCode code attrs) : remaining) = spaceSep ["<code",
 serializeInlineToHTML (Link {linkText, url, title, misc_attrs} : remaining) = T.concat ["<a href=\"", url, "\" ", handleAttrs misc_attrs, maybe "" (\t -> T.concat [" title=\"", escapeText t, "\""]) title, ">", serializeInlineToHTML linkText, "</a>", serializeInlineToHTML remaining]
 serializeInlineToHTML (Image {altText, url, title, misc_attrs} : remaining) = T.concat ["<img src=\"", url, "\" alt=\"", escapeText altText, "\" ", maybe "" (\t -> T.concat ["title=\"", escapeText t, "\" "]) title, handleAttrs misc_attrs, ">", serializeInlineToHTML remaining]
 serializeInlineToHTML (HTMLInline {inline_html_content} : remaining) = inline_html_content <> serializeInlineToHTML remaining
-serializeInlineToHTML ((Superscript _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((Subscript _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((Highlighted _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((Insert _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((Math _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((FootnoteReference {}) : remaining) = error "TODO"
-serializeInlineToHTML ((Symbol _) : remaining) = error "TODO"
-serializeInlineToHTML ((RawInline _ _) : remaining) = error "TODO"
-serializeInlineToHTML ((Span _ _) : remaining) = error "TODO"
+serializeInlineToHTML ((Superscript _ _) : remaining) = error "TODO: SuperScript"
+serializeInlineToHTML ((Subscript _ _) : remaining) = error "TODO: Subscript"
+serializeInlineToHTML ((Highlighted _ _) : remaining) = error "TODO: Highlighted"
+serializeInlineToHTML ((Insert _ _) : remaining) = error "TODO: Insert"
+serializeInlineToHTML ((Math _ _) : remaining) = error "TODO: Math"
+serializeInlineToHTML ((FootnoteReference {}) : remaining) = error "TODO: Footnote Ref"
+serializeInlineToHTML ((Symbol _) : remaining) = error "TODO: Symbol"
+serializeInlineToHTML ((RawInline _ _) : remaining) = error "TODO: Raw Inline"
+serializeInlineToHTML ((Span _ _) : remaining) = error "TODO: Span"

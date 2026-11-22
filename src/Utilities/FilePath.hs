@@ -12,12 +12,19 @@ indexHtmlOutputPath srcPath =
   outputDir </> FP.dropExtension srcPath </> "index.html"
 
 indexHtmlSourcePaths :: FilePath -> [FilePath]
-indexHtmlSourcePaths path = map ($ path) [indexHtmlMarkdownSourcePath]
+indexHtmlSourcePaths path = map ($ path) [indexHtmlMarkdownSourcePath, indexHtmlDjotSourcePath]
 
 indexHtmlMarkdownSourcePath :: FilePath -> FilePath
 indexHtmlMarkdownSourcePath =
   FP.dropDirectory1
     . (<.> "md")
+    . FP.dropTrailingPathSeparator
+    . FP.dropFileName
+
+indexHtmlDjotSourcePath :: FilePath -> FilePath
+indexHtmlDjotSourcePath =
+  FP.dropDirectory1
+    . (<.> "djot")
     . FP.dropTrailingPathSeparator
     . FP.dropFileName
 
