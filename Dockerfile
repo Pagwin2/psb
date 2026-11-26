@@ -32,7 +32,7 @@ ENV LANG=C.UTF-8
 
 COPY --from=build /mnt /mnt
 
-RUN export folder=$(ls /mnt/dist-newstyle/build/x86_64-linux) && mv /mnt/dist-newstyle/build/x86_64-linux/"$folder"/psb-0.2.0.0/x/psb/build/psb/psb /mnt/psb
+RUN export folder=$(ls /mnt/dist-newstyle/build/x86_64-linux) && mv /mnt/dist-newstyle/build/x86_64-linux/"$folder"/psb-0.3.0.0/x/psb/build/psb/psb /mnt/psb
 
 WORKDIR /github/workspace
 
