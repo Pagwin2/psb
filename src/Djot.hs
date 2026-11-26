@@ -1002,11 +1002,12 @@ bracedInline = do
   where
     construct '=' = Highlighted
     construct '+' = Insert
-    construct '-' = Crossed
+    construct '-' = Del
     construct '*' = Bold
     construct '_' = Italic
     construct '^' = Superscript
-    construct _ = Subscript
+    construct '~' = Subscript
+    construct _ = error "Unreachable bracedInline"
 
 symbol :: (Logger m, Characters s) => Parser s m InlineText
 symbol = do
@@ -1031,6 +1032,7 @@ plainOf = T.concat . map go
     go (Text t) = t
     go (Bold content _) = plainOf content
     go (Italic content _) = plainOf content
+    go (Del content _) = plainOf content
     go (Crossed content _) = plainOf content
     go (Underlined content) = plainOf content
     go (InlineCode t _) = t
@@ -1061,6 +1063,7 @@ applyAttrs element extra = case element of
   Bold content attrs -> Bold content (attrs <> extra)
   Italic content attrs -> Italic content (attrs <> extra)
   Crossed content attrs -> Crossed content (attrs <> extra)
+  Del content attrs -> Del content (attrs <> extra)
   InlineCode content attrs -> InlineCode content (attrs <> extra)
   Superscript content attrs -> Superscript content (attrs <> extra)
   Subscript content attrs -> Subscript content (attrs <> extra)
@@ -1092,6 +1095,7 @@ smartQuotes = fst . go ' '
     one previous (Bold content attrs) = nested previous content (`Bold` attrs)
     one previous (Italic content attrs) = nested previous content (`Italic` attrs)
     one previous (Crossed content attrs) = nested previous content (`Crossed` attrs)
+    one previous (Del content attrs) = nested previous content (`Del` attrs)
     one previous (Superscript content attrs) = nested previous content (`Superscript` attrs)
     one previous (Subscript content attrs) = nested previous content (`Subscript` attrs)
     one previous (Highlighted content attrs) = nested previous content (`Highlighted` attrs)

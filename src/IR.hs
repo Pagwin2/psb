@@ -21,7 +21,7 @@ data Element
   | -- Djot :::
     Container [Element] Attrs
   | Footnote Footnote Attrs
-  | DescriptionList DescriptionList Attrs
+  | DefinitionList DefinitionList Attrs
   | RawBlock RawBlock Attrs
   | TaskList TaskList Attrs
   | ReferenceDefinition RefDef
@@ -104,6 +104,8 @@ data InlineText
   | Highlighted [InlineText] Attrs
   | -- different HTML element than Underlined
     Insert [InlineText] Attrs
+  | -- different HTML element than Crossed
+    Del [InlineText] Attrs
   | Math Math Attrs
   | FootnoteReference {label :: Text, attrs :: Attrs}
   | Symbol Text
@@ -153,7 +155,7 @@ data Table = T
   }
   deriving (Show, Eq)
 
-newtype DescriptionList = DL {items :: [DefinitionItem]} deriving (Show, Eq)
+newtype DefinitionList = DL {items :: [DefinitionItem]} deriving (Show, Eq)
 
 data DefinitionItem = Def
   { defTitle :: [InlineText],

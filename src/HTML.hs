@@ -59,12 +59,15 @@ elementToHTML (HTML (HTMLTag {html_content})) = html_content
 elementToHTML (Paragraph (P snippets) attrs) = spaceSep ["<p", handleAttrs attrs, ">", serializeInlineToHTML snippets, "</p>"]
 elementToHTML (Transparent snippets) = serializeInlineToHTML snippets
 elementToHTML (HorizontalRule attrs) = "<hr " <> handleAttrs attrs <> ">"
-elementToHTML (Table _ _) = error "TODO: Table"
-elementToHTML (Container _ _) = error "TODO: Container"
+elementToHTML (Table table attrs) = "<table " <> handleAttrs attrs <> ">" <> (generateHeader $ table.tableHead) <> (T.concat $ map generateRow table.tableBody) <> "</table>"
+elementToHTML (Container elems attrs) = "<div" <> handleAttrs attrs <> ">" <> elementsToHTML elems <> "</div>"
+elementToHTML (DefinitionList (DL {items}) attrs) = spaceSep ["<dl", handleAttrs attrs, ">", generateDlElems items,"</dd>"]
+-- attributes are tossed here, there's no way to know what to do with them in the case of HTML, other formats can decide differently though
+elementToHTML (RawBlock (RB {format, content}) _) = case format of
+    "html" -> content
+    unknown -> T.concat ["<div class=\"unexpected-raw-block-format\">", content, "</div>"]
+elementToHTML (TaskList (TL items) attrs) = "<ul" <> handleAttrs attrs <> ">" <> (T.concat $ map generateTaskItem items) <> "</ul>"
 elementToHTML (Footnote _ _) = error "TODO: Footnote"
-elementToHTML (DescriptionList _ _) = error "TODO: DescriptionList"
-elementToHTML (RawBlock _ _) = error "TODO: RawBlock"
-elementToHTML (TaskList _ _) = error "TODO: TaskList"
 
 handleStyle :: T.Text -> T.Text
 handleStyle style = T.concat ["type=\"", style, "\""]
@@ -99,22 +102,55 @@ generateLiElems (element : remainder) =
       generateLiElems remainder
     ]
 
+generateDlElems :: [DefinitionItem] -> T.Text
+generateDlElems [] = ""
+generateDlElems (Def {defTitle, defContent} : remainder) = 
+    T.concat
+        [ "<dt>", serializeInlineToHTML defTitle, "</dt>",
+        "<dd>", elementsToHTML defContent, "</dd>"]
+
+generateTaskItem :: Task -> T.Text
+generateTaskItem (Ta {checked, content}) = T.concat ["<li> <input type=\"checkbox\"", if checked then "checked=\"\"" else "",">",elementsToHTML content,"</li>"]
+
+generateHeader :: Maybe TableRow -> T.Text
+generateHeader (Nothing) = ""
+generateHeader (Just (TR header)) = "<tr>" <> T.concat (map (generateCell "th") header)<> "</tr>"
+
+generateRow :: TableRow -> T.Text
+generateRow (TR row) = "<tr>" <> T.concat (map (generateCell "td") row)<> "</tr>"
+
+generateCell :: T.Text -> TableCell -> T.Text
+generateCell elem (TC {cellContent, cellAlignment}) = spaceSep ["<", elem, handleTableAlign cellAlignment, ">", serializeInlineToHTML cellContent, "</", elem, ">"]
+
+handleTableAlign :: Alignment -> T.Text
+handleTableAlign AlignLeft = "style=\"text-align: left;\""
+handleTableAlign AlignRight = "style=\"text-align: right;\""
+handleTableAlign AlignCenter = "style=\"text-align: center;\""
+handleTableAlign AlignDefault = ""
+
+standardInline :: T.Text -> Attrs -> [InlineText] -> [InlineText] -> T.Text
+standardInline tag attrs elems remaining = spaceSep ["<"<>tag, handleAttrs attrs, serializeInlineToHTML elems, "</"<> tag <>">", serializeInlineToHTML remaining]
+
 serializeInlineToHTML :: [InlineText] -> T.Text
 serializeInlineToHTML [] = ""
 serializeInlineToHTML (Text t : remaining) = escapeText t <> serializeInlineToHTML remaining
-serializeInlineToHTML ((Bold elems attrs) : remaining) = spaceSep ["<b", handleAttrs attrs, ">", serializeInlineToHTML elems, "</b>", serializeInlineToHTML remaining]
-serializeInlineToHTML ((Italic elems attrs) : remaining) = spaceSep ["<i", handleAttrs attrs, ">", serializeInlineToHTML elems, "</i>", serializeInlineToHTML remaining]
-serializeInlineToHTML ((Crossed elems attrs) : remaining) = spaceSep ["<s", handleAttrs attrs, ">", serializeInlineToHTML elems, "</s>", serializeInlineToHTML remaining]
+serializeInlineToHTML ((Bold elems attrs) : remaining) = standardInline "b" attrs elems remaining
+serializeInlineToHTML ((Italic elems attrs) : remaining) = standardInline "i" attrs elems remaining 
+serializeInlineToHTML ((Crossed elems attrs) : remaining) = standardInline "s" attrs elems remaining 
+serializeInlineToHTML ((Superscript elems attrs) : remaining) = standardInline "sup" attrs elems remaining 
+serializeInlineToHTML ((Subscript elems attrs) : remaining) = standardInline "sub" attrs elems remaining
+serializeInlineToHTML ((Highlighted elems attrs) : remaining) = standardInline "mark" attrs elems remaining
+serializeInlineToHTML ((Insert elems attrs) : remaining) = standardInline "ins" attrs elems remaining
+serializeInlineToHTML ((Del elems attrs): remaining) = standardInline "del" attrs elems remaining
+-- looks like standardInline but it isn't due to `escapeText` instead of `serializeInlineToHTML`
 serializeInlineToHTML ((InlineCode code attrs) : remaining) = spaceSep ["<code", handleAttrs attrs, ">", escapeText code, "</code>", serializeInlineToHTML remaining]
 serializeInlineToHTML (Link {linkText, url, title, misc_attrs} : remaining) = T.concat ["<a href=\"", url, "\" ", handleAttrs misc_attrs, maybe "" (\t -> T.concat [" title=\"", escapeText t, "\""]) title, ">", serializeInlineToHTML linkText, "</a>", serializeInlineToHTML remaining]
 serializeInlineToHTML (Image {altText, url, title, misc_attrs} : remaining) = T.concat ["<img src=\"", url, "\" alt=\"", escapeText altText, "\" ", maybe "" (\t -> T.concat ["title=\"", escapeText t, "\" "]) title, handleAttrs misc_attrs, ">", serializeInlineToHTML remaining]
 serializeInlineToHTML (HTMLInline {inline_html_content} : remaining) = inline_html_content <> serializeInlineToHTML remaining
-serializeInlineToHTML ((Superscript _ _) : remaining) = error "TODO: SuperScript"
-serializeInlineToHTML ((Subscript _ _) : remaining) = error "TODO: Subscript"
-serializeInlineToHTML ((Highlighted _ _) : remaining) = error "TODO: Highlighted"
-serializeInlineToHTML ((Insert _ _) : remaining) = error "TODO: Insert"
+serializeInlineToHTML ((RawInline (RI {format, content}) attrs) : remaining) = case format of
+    "html" -> content <> serializeInlineToHTML remaining
+    other -> "<span class=\"unexpected-raw-block-format\">" <> content <> "</span>" <> serializeInlineToHTML remaining
+serializeInlineToHTML ((Span elems attrs) : remaining) = "<span" <> handleAttrs attrs <> ">" <> serializeInlineToHTML elems <> "</span>" <> serializeInlineToHTML remaining
+serializeInlineToHTML ((Symbol _) : remaining) = error "TODO: Symbol"
 serializeInlineToHTML ((Math _ _) : remaining) = error "TODO: Math"
 serializeInlineToHTML ((FootnoteReference {}) : remaining) = error "TODO: Footnote Ref"
-serializeInlineToHTML ((Symbol _) : remaining) = error "TODO: Symbol"
-serializeInlineToHTML ((RawInline _ _) : remaining) = error "TODO: Raw Inline"
-serializeInlineToHTML ((Span _ _) : remaining) = error "TODO: Span"
