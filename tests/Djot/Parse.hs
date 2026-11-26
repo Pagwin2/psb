@@ -89,6 +89,7 @@ tests =
           testProperty "definition_list" definition_list,
           testProperty "table" table,
           testProperty "table_caption" table_caption,
+          testProperty "table_alignment_changes" table_alignment_changes,
           testProperty "footnote_definition" footnote_definition,
           testProperty "reference_definition" reference_definition,
           testProperty "block_attributes" block_attributes,
@@ -639,15 +640,46 @@ table (Align left) (Align right) (AlphaNumText h1) (AlphaNumText h2) (AlphaNumTe
             ( T
                 { tableCaption = Nothing,
                   tableHead = Just (row h1 h2),
-                  tableBody = [row c1 c2],
-                  columnAlignments = Just [left, right]
+                  tableBody = [row c1 c2]
                 }
             )
             mempty
         ]
     )
   where
-    row a b = TR [TC [Text a], TC [Text b]]
+    row a b = TR [TC [Text a] left, TC [Text b] right]
+
+-- | A separator line sets the alignment of the row directly above it and of
+-- every row after it until the next separator; rows before any separator, and
+-- cells past the end of a separator, are default aligned.
+table_alignment_changes :: Align -> Align -> AlphaNumText -> AlphaNumText -> AlphaNumText -> AlphaNumText -> Property
+table_alignment_changes (Align first) (Align second) (AlphaNumText a) (AlphaNumText b) (AlphaNumText c) (AlphaNumText d) =
+  parses
+    ( T.concat
+        [ "| " <> a <> " |\n",
+          "| " <> b <> " | " <> b <> " |\n",
+          "| " <> separatorFor first <> " |\n",
+          "| " <> c <> " |\n",
+          "| " <> separatorFor second <> " |\n",
+          "| " <> d <> " |"
+        ]
+    )
+    ( Doc
+        [ Table
+            ( T
+                { tableCaption = Nothing,
+                  tableHead = Nothing,
+                  tableBody =
+                    [ TR [TC [Text a] AlignDefault],
+                      TR [TC [Text b] first, TC [Text b] AlignDefault],
+                      TR [TC [Text c] second],
+                      TR [TC [Text d] second]
+                    ]
+                }
+            )
+            mempty
+        ]
+    )
 
 -- | "@^ caption text@ directly after the table is its caption."
 table_caption :: AlphaNumText -> AlphaNumText -> Property
@@ -659,8 +691,7 @@ table_caption (AlphaNumText cell) (AlphaNumText caption) =
             ( T
                 { tableCaption = Just [Text caption],
                   tableHead = Nothing,
-                  tableBody = [TR [TC [Text cell]]],
-                  columnAlignments = Nothing
+                  tableBody = [TR [TC [Text cell] AlignDefault]]
                 }
             )
             mempty

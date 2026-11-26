@@ -27,6 +27,7 @@ module Djot
 where
 
 import Control.Applicative (many, optional, some, (<|>))
+import Data.Void (Void)
 import Control.Monad (guard, void)
 import Data.Char (isAlphaNum, isDigit, isLower, isSpace, isUpper, toLower, toUpper)
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
@@ -35,9 +36,13 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import IR
 import Logger (Logger (logError))
-import Text.Megaparsec (MonadParsec (lookAhead, notFollowedBy, parseError, try), ParseErrorBundle (ParseErrorBundle), anySingle, choice, count, eof, errorOffset, getOffset, manyTill, oneOf, parse, satisfy, setErrorOffset)
+import Text.Megaparsec (MonadParsec (lookAhead, notFollowedBy, parseError, try, token), ParseErrorBundle (ParseErrorBundle), anySingle, choice, count, eof, errorOffset, getOffset, manyTill, oneOf, parse, satisfy, setErrorOffset, skipMany, runParserT, ParsecT)
 import Text.Megaparsec.Char (char, newline, string)
 import Utilities.Parsing
+import Data.Traversable (for)
+import Control.Monad.Trans.State (evalState, get, State, put)
+import Control.Monad.Trans.Class (MonadTrans(lift))
+import Data.Either (fromRight)
 
 --------------------------------------------------------------------------------
 -- entry points
@@ -407,6 +412,7 @@ divBlock attrs = do
 data TableLine
   = TSeparator [Alignment]
   | TCells [Text]
+  deriving (Eq, Ord)
 
 tableLineOf :: Text -> Maybe TableLine
 tableLineOf l = do
@@ -446,27 +452,51 @@ alignmentOf cell = case T.unpack (T.strip cell) of
               [':'] -> Just True
               _ -> Nothing
 
+
+type AlignHelper a = ParsecT Void [TableLine] (State [Alignment]) a
 tableBlock :: (Logger m, Characters s) => Attrs -> Parser s m Element
 tableBlock attrs = do
   offset <- getOffset
   rawRows <- some $ mapMaybe' tableLineOf
   caption <- optional $ try $ tableCaption offset
-  let (tableHead, columnAlignments, bodyRows) = case rawRows of
-        (TCells headCells : TSeparator alignments : rest) -> (Just headCells, Just alignments, cellRows rest)
-        _ -> (Nothing, Nothing, cellRows rawRows)
+  let alignedRows = alignRows rawRows
+      (tableHead, bodyRows) = case rawRows of
+        (TCells _ : TSeparator _ : _) -> case alignedRows of
+          (headRow : rest) -> (Just headRow, rest)
+          [] -> (Nothing, [])
+        _ -> (Nothing, alignedRows)
   headRow <- traverse (toRow offset) tableHead
   bodyRs <- traverse (toRow offset) bodyRows
-  pure $ Table (T {tableCaption = caption, tableHead = headRow, tableBody = bodyRs, columnAlignments}) attrs
+  pure $ Table (T {tableCaption = caption, tableHead = headRow, tableBody = bodyRs}) attrs
   where
     mapMaybe' f = try do
       l <- peekLine
       parsed <- maybe (fail "not a table row") pure (f l)
       void rawLine
       pure parsed
-    cellRows = mapMaybe \case
-      TCells cells -> Just cells
-      TSeparator _ -> Nothing
-    toRow offset cells = TR <$> traverse (fmap TC . subParse offset inlines) cells
+    
+    alignRows :: [TableLine] -> [([Text], [Alignment])]
+    alignRows rawRows = fromRight (error "Unreachable alignRows' error state") $ evalState (runParserT alignRows' "" rawRows) $ repeat AlignDefault
+    alignRows' :: AlignHelper [([Text], [Alignment])]
+    alignRows' = do
+        skipMany separatorLine
+        (many $ row <* skipMany separatorLine) <* eof
+    row = do
+        cells <- cellLine
+        alignment <- (separatorLine *> lift get) <|> lift get
+        pure (cells, alignment)
+    cellLine :: AlignHelper [Text]
+    cellLine = token (\case TCells cells -> Just cells; _ -> Nothing) mempty
+    separatorLine :: AlignHelper ()
+    separatorLine = do
+      alignments <- token (\case TSeparator as -> Just as; _ -> Nothing) mempty
+      lift (put alignments)
+
+    toRow offset (cells, alignments) =
+      fmap TR $ for (zip cells (alignments <> repeat AlignDefault)) $ \(cell,alignment) -> toCell offset cell alignment
+    toCell offset cell alignment = do
+      content <- subParse offset inlines cell
+      pure $ TC {cellContent = content, cellAlignment = alignment}
     -- `^ some text` directly after the rows is the table's caption
     tableCaption offset = do
       first <- lineWhen (T.isPrefixOf "^" . T.stripStart)

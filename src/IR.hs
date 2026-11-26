@@ -136,10 +136,11 @@ data Math
   deriving (Show, Eq)
 
 data Alignment = AlignLeft | AlignRight | AlignCenter | AlignDefault
-  deriving (Show, Eq)
+  deriving (Show, Eq, Ord)
 
-newtype TableCell = TC
-  { cellContent :: [InlineText]
+data TableCell = TC
+  { cellContent :: [InlineText],
+    cellAlignment :: Alignment
   }
   deriving (Show, Eq)
 
@@ -148,8 +149,7 @@ newtype TableRow = TR [TableCell] deriving (Show, Eq)
 data Table = T
   { tableCaption :: Maybe [InlineText],
     tableHead :: Maybe TableRow,
-    tableBody :: [TableRow],
-    columnAlignments :: Maybe [Alignment]
+    tableBody :: [TableRow]
   }
   deriving (Show, Eq)
 
