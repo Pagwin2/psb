@@ -695,7 +695,7 @@ listBlock attrs = do
       pure $ Ta {checked = fromMaybe False (itemChecked item), content}
     descriptionList offset loose items = do
       definitions <- traverse (definition offset loose) items
-      pure $ DescriptionList (DL {items = definitions}) attrs
+      pure $ DefinitionList (DL {items = definitions}) attrs
     -- for a definition item the first line is the term and the rest the body
     definition offset loose item = do
       let (term, body) = case itemLines item of

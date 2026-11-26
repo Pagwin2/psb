@@ -61,7 +61,7 @@ elementToHTML (Transparent snippets) = serializeInlineToHTML snippets
 elementToHTML (HorizontalRule attrs) = "<hr " <> handleAttrs attrs <> ">"
 elementToHTML (Table table attrs) = "<table " <> handleAttrs attrs <> ">" <> (generateHeader $ table.tableHead) <> (T.concat $ map generateRow table.tableBody) <> "</table>"
 elementToHTML (Container elems attrs) = "<div" <> handleAttrs attrs <> ">" <> elementsToHTML elems <> "</div>"
-elementToHTML (DefinitionList (DL {items}) attrs) = spaceSep ["<dl", handleAttrs attrs, ">", generateDlElems items,"</dd>"]
+elementToHTML (DefinitionList (DL {items}) attrs) = spaceSep ["<dl", handleAttrs attrs, ">", generateDlElems items,"</dl>"]
 -- attributes are tossed here, there's no way to know what to do with them in the case of HTML, other formats can decide differently though
 elementToHTML (RawBlock (RB {format, content}) _) = case format of
     "html" -> content
